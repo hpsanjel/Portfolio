@@ -7,7 +7,7 @@ import { ArrowUpRight, ArrowRight } from "lucide-react";
 import SectionHeader from "../../components/SectionHeader";
 import GradientButton from "../../components/GradientButton";
 
-type Project = { id: number; title: string; description: string; image: string; liveUrl: string; codeUrl: string; technologies: string[]; slug: string };
+type Project = { _id?: string; id?: string | number; title: string; description: string; image: string; liveUrl: string; codeUrl: string; technologies: string[]; slug: string };
 
 export default function Projects() {
 	const t = useTranslations("Projects");
@@ -20,7 +20,7 @@ export default function Projects() {
 		let cancelled = false;
 		async function loadProjects() {
 			try {
-				const res = await fetch(`/api/projects?status=published&locale=${locale}`);
+				const res = await fetch(`/api/projects?status=published&locale=${locale}`, { cache: "no-store" });
 				const data = await res.json();
 				if (!cancelled) setProjects(Array.isArray(data) ? data : []);
 			} catch {
@@ -52,7 +52,7 @@ export default function Projects() {
 					{/* Mobile / tablet: swipeable row of compact cards */}
 					<div className={isListingPage ? "grid grid-cols-1 md:grid-cols-2 lg:hidden gap-6 mt-6 max-w-7xl mx-auto" : "flex lg:hidden gap-6 mt-6 max-w-7xl mx-auto overflow-x-auto snap-x snap-mandatory -mx-[6%] px-[6%] pb-4 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"}>
 						{visibleProjects.map((project, index) => (
-							<div key={`project-m-${project.id || index}-${project.title}`} className={`group relative bg-white/80 dark:bg-darkHover/40 border border-gray-200/70 dark:border-white/10 rounded-2xl overflow-hidden shadow-sm hover:shadow-2xl hover:shadow-[#c17e0a]/15 hover:-translate-y-1 hover:border-[#eda40d]/40 transition-all duration-300 ${isListingPage ? "" : "shrink-0 w-[80%] sm:w-[55%] snap-center"}`}>
+							<div key={`project-m-${project._id || project.id || project.slug || index}`} className={`group relative bg-white/80 dark:bg-darkHover/40 border border-gray-200/70 dark:border-white/10 rounded-2xl overflow-hidden shadow-sm hover:shadow-2xl hover:shadow-[#c17e0a]/15 hover:-translate-y-1 hover:border-[#eda40d]/40 transition-all duration-300 ${isListingPage ? "" : "shrink-0 w-[80%] sm:w-[55%] snap-center"}`}>
 								<div className="relative w-full h-52 overflow-hidden">
 									<Image src={project.image} alt={project.title} width={200} height={200} className="w-full h-full object-cover object-top-left group-hover:scale-110 transition-transform duration-700 ease-out" />
 									<div className="absolute inset-0 bg-linear-to-t from-black/70 via-black/0 to-black/0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
@@ -88,7 +88,7 @@ export default function Projects() {
 						{visibleProjects.map((project, index) => {
 							const isEven = index % 2 === 0;
 							return (
-								<div key={`project-d-${project.id || index}-${project.title}`} className={`group relative flex ${isEven ? "flex-row" : "flex-row-reverse"} min-h-105 rounded-3xl overflow-hidden bg-white/80 dark:bg-darkHover/40 border border-gray-200/70 dark:border-white/10 shadow-sm hover:shadow-2xl hover:shadow-[#c17e0a]/15 transition-all duration-500`}>
+								<div key={`project-d-${project._id || project.id || project.slug || index}`} className={`group relative flex ${isEven ? "flex-row" : "flex-row-reverse"} min-h-105 rounded-3xl overflow-hidden bg-white/80 dark:bg-darkHover/40 border border-gray-200/70 dark:border-white/10 shadow-sm hover:shadow-2xl hover:shadow-[#c17e0a]/15 transition-all duration-500`}>
 									{/* Image */}
 									<div className="relative w-1/2 overflow-hidden">
 										<Image src={project.image} alt={project.title} width={400} height={400} className="absolute inset-0 w-full h-full object-cover object-top-left group-hover:scale-110 transition-transform duration-700 ease-out" style={{ clipPath: isEven ? "polygon(0 0, 100% 0, 88% 100%, 0 100%)" : "polygon(12% 0, 100% 0, 100% 100%, 0 100%)" }} />

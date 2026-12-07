@@ -14,7 +14,10 @@ export async function GET(request: Request) {
 
 		await connectDB();
 		const projects = await Project.find(query).sort({ order: 1, createdAt: -1 }).lean();
-		return NextResponse.json(localizeDocs(projects, locale, ["title", "description", "projectstory"]));
+		return NextResponse.json(
+			localizeDocs(projects, locale, ["title", "description", "projectstory"]),
+			{ headers: { "Cache-Control": "no-store" } }
+		);
 	} catch (error) {
 		console.error('Error fetching projects:', error);
 		return NextResponse.json({ message: "Error fetching projects" }, { status: 500 });
@@ -31,9 +34,9 @@ export async function POST(request: Request) {
 			return NextResponse.json({ message: "Missing required fields" }, { status: 400 });
 		}
 
-		// Get the highest order value and increment it
+		// Get the highest order value and increment it unless an explicit finite order is provided
 		const maxOrder = await Project.findOne().sort({ order: -1 }).select('order');
-		const nextOrder = order !== undefined ? order : (maxOrder?.order || 0) + 1;
+		const nextOrder = typeof order === 'number' && Number.isFinite(order) ? order : (maxOrder?.order ?? -1) + 1;
 
 		const project = new Project({
 			title,

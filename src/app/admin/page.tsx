@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Menu, X, Home, FileText, Briefcase, Settings, User, Plus, Edit2, Trash2, Search, Filter, Download, Upload, Eye, ChevronDown, ChevronLeft, ChevronRight, LogOut, Bell, BarChart3, Users, Calendar, MessageSquare, Star, HelpCircle, Phone, Mail } from "lucide-react";
+import { Menu, X, Home, FileText, Briefcase, Settings, User, Plus, Edit2, Trash2, Search, Filter, Download, Upload, Eye, ChevronDown, ChevronLeft, ChevronRight, LogOut, Bell, BarChart3, Users, Calendar, MessageSquare, Star, HelpCircle, Phone, Mail, GripVertical, ArrowUp, ArrowDown } from "lucide-react";
 import Image from "next/image";
 import { BLOG_CATEGORIES, PREDEFINED_TAGS } from "../../lib/blogCategories";
 import { TIME_SLOTS, formatTimeLabel } from "../../lib/booking";
@@ -2018,11 +2018,12 @@ function CommentsSection() {
 	);
 }
 
-function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setActiveTab: (tab: string) => void; searchQuery: string; setSearchQuery: (query: string) => void }) {
+function ProjectsSection({ searchQuery, setSearchQuery }: { setActiveTab: (tab: string) => void; searchQuery: string; setSearchQuery: (query: string) => void }) {
 	const [projects, setProjects] = useState<Project[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [imageUploading, setImageUploading] = useState(false);
 	const [imageUploadError, setImageUploadError] = useState("");
+	const [projectStatusFilter, setProjectStatusFilter] = useState<"all" | "published" | "draft">("all");
 	const [form, setForm] = useState({
 		_id: "",
 		title: "",
@@ -2041,25 +2042,25 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 	const [formLocaleTab, setFormLocaleTab] = useState<"en" | "nb">("en");
 	const [editMode, setEditMode] = useState(false);
 	const [showForm, setShowForm] = useState(false);
-	const [currentPage, setCurrentPage] = useState(1);
-	const itemsPerPage = 5;
-	const [mounted, setMounted] = useState(false);
-	const [draggedProject, setDraggedProject] = useState<Project | null>(null);
-	const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+	const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
+	const [dragOverProjectId, setDragOverProjectId] = useState<string | null>(null);
 	const [isReordering, setIsReordering] = useState(false);
-
-	useEffect(() => {
-		setMounted(true);
-	}, []);
+	const [orderStatus, setOrderStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
+	const orderStatusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	useEffect(() => {
 		fetchProjects();
-	}, [searchQuery]);
+		return () => {
+			if (orderStatusTimeoutRef.current) {
+				clearTimeout(orderStatusTimeoutRef.current);
+			}
+		};
+	}, []);
 
 	async function fetchProjects() {
 		setLoading(true);
 		try {
-			const res = await fetch("/api/projects");
+			const res = await fetch("/api/projects", { cache: "no-store" });
 			const data = await res.json();
 			setProjects(Array.isArray(data) ? data : []);
 		} catch {
@@ -2149,7 +2150,7 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 				.filter(Boolean),
 			projectstory: form.projectstory,
 			status: form.status,
-			order: form.order,
+			...(editMode ? { order: form.order } : {}),
 			translations: { nb: { title: form.nb_title, description: form.nb_description, projectstory: form.nb_projectstory } },
 		};
 		const url = editMode ? `/api/projects/${form._id}` : "/api/projects";
@@ -2171,103 +2172,112 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 		if (res.ok) fetchProjects();
 	}
 
-	// Drag and drop handlers
-	function handleDragStart(project: Project, index: number) {
-		console.log('Drag started:', project.title, 'at index:', index);
-		setDraggedProject(project);
-	}
-
-	function handleDragOver(e: React.DragEvent, index: number) {
-		e.preventDefault();
-		setDragOverIndex(index);
-	}
-
-	function handleDragLeave() {
-		setDragOverIndex(null);
-	}
-
-	async function handleDrop(e: React.DragEvent, dropIndex: number) {
-		e.preventDefault();
-		setDragOverIndex(null);
-		
-		if (!draggedProject) {
-			console.log('No dragged project');
-			return;
+	async function persistOrder(nextProjects: Project[], previousProjects: Project[]) {
+		if (orderStatusTimeoutRef.current) {
+			clearTimeout(orderStatusTimeoutRef.current);
 		}
-		
-		const draggedIndex = paginatedProjects.findIndex(project => project._id === draggedProject._id);
-		console.log('Dragged index:', draggedIndex, 'Drop index:', dropIndex);
-		
-		if (draggedIndex === dropIndex) {
-			console.log('Same index, no change');
-			return;
-		}
-		
-		// Create a new array with the reordered projects (paginated view)
-		const newPaginatedProjects = [...paginatedProjects];
-		const [removed] = newPaginatedProjects.splice(draggedIndex, 1);
-		newPaginatedProjects.splice(dropIndex, 0, removed);
-		
-		console.log('New paginated order:', newPaginatedProjects.map(p => p.title));
-		
-		// Update the local state immediately for better UX
-		const allProjects = [...projects];
-		const allDraggedIndex = allProjects.findIndex(project => project._id === draggedProject._id);
-		const allDropIndex = allProjects.findIndex(project => project._id === newPaginatedProjects[dropIndex]._id);
-		
-		console.log('All dragged index:', allDraggedIndex, 'All drop index:', allDropIndex);
-		
-		// Reorder in the full array
-		const [allRemoved] = allProjects.splice(allDraggedIndex, 1);
-		allProjects.splice(allDropIndex, 0, allRemoved);
-		
-		// Update order values for all projects
-		allProjects.forEach((project, index) => {
-			project.order = index;
-		});
-		
-		console.log('Final all projects order:', allProjects.map(p => `${p.title} (${p.order})`));
-		
-		setProjects(allProjects);
-		setDraggedProject(null);
-		
-		// Send the update to the server
+		setOrderStatus(null);
+		setProjects(nextProjects);
 		setIsReordering(true);
+
 		try {
-			const projectOrders = allProjects.map((project, index) => ({
+			const projectOrders = nextProjects.map((project, index) => ({
 				id: project._id,
-				order: index
+				order: index,
 			}));
-			
-			console.log('Sending order update:', projectOrders);
-			
-			const res = await fetch('/api/projects/order', {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ projectOrders })
+
+			const res = await fetch("/api/projects/order", {
+				method: "PUT",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ projectOrders }),
 			});
-			
+
 			if (!res.ok) {
-				console.error('Server update failed');
-				// If the server update fails, revert the changes
-				await fetchProjects();
-				alert('Failed to update project order. Changes have been reverted.');
+				setProjects(previousProjects);
+				setOrderStatus({ type: "error", message: "Failed to update project order. Changes have been reverted." });
 			} else {
-				console.log('Server update successful');
+				setOrderStatus({ type: "success", message: "Project order saved for Home & Projects pages." });
+				orderStatusTimeoutRef.current = setTimeout(() => {
+					setOrderStatus(null);
+				}, 3000);
 			}
 		} catch (error) {
-			console.error('Error updating project order:', error);
-			await fetchProjects();
-			alert('Failed to update project order. Changes have been reverted.');
+			console.error("Error updating project order:", error);
+			setProjects(previousProjects);
+			setOrderStatus({ type: "error", message: "Failed to update project order. Changes have been reverted." });
 		} finally {
 			setIsReordering(false);
 		}
 	}
 
+	// Drag and drop handlers
+	function handleDragStart(e: React.DragEvent<HTMLTableRowElement>, projectId: string) {
+		if (isReordering) {
+			e.preventDefault();
+			return;
+		}
+		e.dataTransfer.effectAllowed = "move";
+		e.dataTransfer.setData("text/plain", projectId);
+		setDraggedProjectId(projectId);
+	}
+
+	function handleDragOver(e: React.DragEvent<HTMLTableRowElement>, targetProjectId: string) {
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "move";
+		if (dragOverProjectId !== targetProjectId) {
+			setDragOverProjectId(targetProjectId);
+		}
+	}
+
+	function handleDragLeave(e: React.DragEvent<HTMLTableRowElement>, targetProjectId: string) {
+		if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverProjectId === targetProjectId) {
+			setDragOverProjectId(null);
+		}
+	}
+
+	async function handleDrop(e: React.DragEvent<HTMLTableRowElement>, targetProjectId: string) {
+		e.preventDefault();
+		const sourceId = draggedProjectId || e.dataTransfer.getData("text/plain");
+		setDraggedProjectId(null);
+		setDragOverProjectId(null);
+
+		if (!sourceId || sourceId === targetProjectId || isReordering) return;
+
+		const fromIndex = projects.findIndex((p) => p._id === sourceId);
+		const toIndex = projects.findIndex((p) => p._id === targetProjectId);
+		if (fromIndex === -1 || toIndex === -1) return;
+
+		const reordered = [...projects];
+		const [moved] = reordered.splice(fromIndex, 1);
+		reordered.splice(toIndex, 0, moved);
+		const nextProjects = reordered.map((project, index) => ({ ...project, order: index }));
+
+		await persistOrder(nextProjects, projects);
+	}
+
 	function handleDragEnd() {
-		console.log('Drag ended');
-		setDraggedProject(null);
-		setDragOverIndex(null);
+		setDraggedProjectId(null);
+		setDragOverProjectId(null);
+	}
+
+	async function handleMoveProject(projectId: string, direction: "up" | "down") {
+		if (isReordering) return;
+		const visibleIndex = filteredProjects.findIndex((p) => p._id === projectId);
+		if (visibleIndex === -1) return;
+		const adjacentIndex = direction === "up" ? visibleIndex - 1 : visibleIndex + 1;
+		if (adjacentIndex < 0 || adjacentIndex >= filteredProjects.length) return;
+
+		const targetProject = filteredProjects[adjacentIndex];
+		const fromIndex = projects.findIndex((p) => p._id === projectId);
+		const toIndex = projects.findIndex((p) => p._id === targetProject._id);
+		if (fromIndex === -1 || toIndex === -1) return;
+
+		const reordered = [...projects];
+		const [moved] = reordered.splice(fromIndex, 1);
+		reordered.splice(toIndex, 0, moved);
+		const nextProjects = reordered.map((project, index) => ({ ...project, order: index }));
+
+		await persistOrder(nextProjects, projects);
 	}
 
 	async function handleToggleStatus(project: Project) {
@@ -2292,17 +2302,26 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 		}
 	}
 
-	const filteredProjects = projects.filter(project =>
-		project.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-		project.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-		project.technologies.some(tech => tech.toLowerCase().includes(searchQuery.toLowerCase()))
-	);
+	const filteredProjects = projects.filter(project => {
+		const matchesSearch =
+			project.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+			project.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
+			project.technologies.some(tech => tech.toLowerCase().includes(searchQuery.toLowerCase()));
+		const matchesStatus = projectStatusFilter === "all" || (project.status || "published") === projectStatusFilter;
+		return matchesSearch && matchesStatus;
+	});
 
-	const totalPages = Math.ceil(filteredProjects.length / itemsPerPage);
-	const paginatedProjects = filteredProjects.slice(
-		(currentPage - 1) * itemsPerPage,
-		currentPage * itemsPerPage
-	);
+	// Map each published project ID to its 1-based display rank on Home (1-3) and Projects page (all)
+	const publishedRankMap = new Map<string, number>();
+	let publishedCounter = 0;
+	for (const project of projects) {
+		if ((project.status || "published") === "published") {
+			publishedCounter += 1;
+			publishedRankMap.set(project._id, publishedCounter);
+		}
+	}
+
+	const draggedAllIndex = draggedProjectId ? projects.findIndex((p) => p._id === draggedProjectId) : -1;
 
 	return (
 		<div className="space-y-6">
@@ -2512,7 +2531,7 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 			)}
 
 			{/* Search and Filters */}
-			<div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
+			<div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-3">
 				<div className="flex flex-col sm:flex-row gap-4">
 					<div className="relative flex-1">
 						<Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
@@ -2524,19 +2543,36 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 							className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
 						/>
 					</div>
-					<button className="flex items-center space-x-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
-						<Filter size={20} />
-						<span>Filter</span>
-					</button>
-				</div>
-				{isReordering && (
-					<div className="mt-3 flex items-center justify-center p-2 bg-blue-50 rounded-lg">
-						<div className="flex items-center space-x-2 text-blue-700">
-							<div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-							<span className="text-sm">Updating project order...</span>
-						</div>
+					<div className="flex items-center space-x-2">
+						<Filter size={18} className="text-gray-400" />
+						<select
+							value={projectStatusFilter}
+							onChange={(e) => setProjectStatusFilter(e.target.value as "all" | "published" | "draft")}
+							aria-label="Filter projects by status"
+							className="px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+						>
+							<option value="all">All Statuses ({projects.length})</option>
+							<option value="published">Published ({projects.filter(p => (p.status || "published") === "published").length})</option>
+							<option value="draft">Draft ({projects.filter(p => p.status === "draft").length})</option>
+						</select>
 					</div>
-				)}
+				</div>
+				<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+					<span>
+						Drag and drop rows (or use the up/down arrows) to set display order. The <strong>top 3 published</strong> projects appear on the <strong>Home page</strong>; all published projects appear in this order on the <strong>Projects page</strong>.
+					</span>
+					{isReordering && (
+						<span className="inline-flex items-center space-x-1.5 text-blue-700 font-medium">
+							<span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+							<span>Saving order...</span>
+						</span>
+					)}
+					{!isReordering && orderStatus && (
+						<span className={`font-medium ${orderStatus.type === "error" ? "text-red-600" : "text-green-700"}`}>
+							{orderStatus.message}
+						</span>
+					)}
+				</div>
 			</div>
 
 			{/* Data Table */}
@@ -2545,13 +2581,11 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 					<table className="w-full">
 						<thead className="bg-gray-50 border-b border-gray-200">
 							<tr>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-8">
-									<span className="text-gray-400" title="Drag to reorder">☰</span>
-								</th>
+								<th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-24">Order</th>
 								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Project</th>
 								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Technologies</th>
 								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Links</th>
-								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+								<th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Display &amp; Status</th>
 								<th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
 							</tr>
 						</thead>
@@ -2569,30 +2603,58 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 									</td>
 								</tr>
 							) : (
-								paginatedProjects.map((project, index) => (
-									<tr 
-										key={project._id} 
-										className={`hover:bg-gray-50 transition-colors ${
-											draggedProject?._id === project._id ? 'opacity-50' : ''
-										} ${
-										dragOverIndex === index ? 'bg-blue-50 border-blue-300' : ''
-									}`}
-										draggable
-										onDragStart={() => handleDragStart(project, index)}
-										onDragOver={(e) => handleDragOver(e, index)}
-										onDragLeave={handleDragLeave}
-										onDrop={(e) => handleDrop(e, index)}
+								filteredProjects.map((project, index) => {
+									const isDragging = draggedProjectId === project._id;
+									const isDragOver = dragOverProjectId === project._id && draggedProjectId !== null && draggedProjectId !== project._id;
+									const rowAllIndex = projects.findIndex((p) => p._id === project._id);
+									const dropIndicatorClass = isDragOver
+										? draggedAllIndex !== -1 && draggedAllIndex < rowAllIndex
+											? "bg-blue-50/80 shadow-[inset_0_-2px_0_0_#2563eb]"
+											: "bg-blue-50/80 shadow-[inset_0_2px_0_0_#2563eb]"
+										: "";
+									const publishedRank = publishedRankMap.get(project._id);
+
+									return (
+									<tr
+										key={project._id}
+										className={`hover:bg-gray-50 transition-colors ${isDragging ? "opacity-40 bg-gray-50" : ""} ${dropIndicatorClass}`}
+										draggable={!isReordering}
+										onDragStart={(e) => handleDragStart(e, project._id)}
+										onDragOver={(e) => handleDragOver(e, project._id)}
+										onDragLeave={(e) => handleDragLeave(e, project._id)}
+										onDrop={(e) => handleDrop(e, project._id)}
 										onDragEnd={handleDragEnd}
 									>
-										<td className="px-6 py-4">
-											<div className="flex items-center justify-center">
-												<div 
-													className="w-6 h-6 flex items-center justify-center text-gray-400 cursor-move hover:text-gray-600"
+										<td className="px-4 py-4 whitespace-nowrap">
+											<div className="flex items-center gap-1.5">
+												<div
+													className={`w-7 h-7 flex items-center justify-center rounded text-gray-400 hover:text-gray-700 hover:bg-gray-100 ${isReordering ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing"}`}
 													title="Drag to reorder"
 												>
-													<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-														<path d="M2.5 7a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zM2.5 4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zM3 9.5a.5.5 0 0 0 0 1h10a.5.5 0 0 0 0-1H3zM2.5 12.5A.5.5 0 0 1 3 12h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5z"/>
-													</svg>
+													<GripVertical size={16} />
+												</div>
+												<span className="text-xs font-semibold text-gray-500 w-6 text-center">#{rowAllIndex + 1}</span>
+												<div className="flex flex-col">
+													<button
+														type="button"
+														onClick={() => handleMoveProject(project._id, "up")}
+														disabled={isReordering || index === 0}
+														className="p-0.5 text-gray-400 hover:text-gray-700 disabled:opacity-25 disabled:cursor-not-allowed"
+														title="Move up"
+														aria-label={`Move ${project.title} up`}
+													>
+														<ArrowUp size={12} />
+													</button>
+													<button
+														type="button"
+														onClick={() => handleMoveProject(project._id, "down")}
+														disabled={isReordering || index === filteredProjects.length - 1}
+														className="p-0.5 text-gray-400 hover:text-gray-700 disabled:opacity-25 disabled:cursor-not-allowed"
+														title="Move down"
+														aria-label={`Move ${project.title} down`}
+													>
+														<ArrowDown size={12} />
+													</button>
 												</div>
 											</div>
 										</td>
@@ -2603,7 +2665,8 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 													alt={project.title}
 													width={80}
 													height={64}
-													className="w-20 h-16 object-cover rounded-lg"
+													draggable={false}
+													className="w-20 h-16 object-cover rounded-lg select-none"
 													onError={(e) => (e.currentTarget.src = "https://via.placeholder.com/80x64")}
 												/>
 												<div>
@@ -2635,6 +2698,7 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 													href={project.liveUrl}
 													target="_blank"
 													rel="noopener noreferrer"
+													draggable={false}
 													className="text-blue-600 hover:text-blue-900 text-sm flex items-center space-x-1"
 												>
 													<Eye size={16} />
@@ -2645,6 +2709,7 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 														href={project.codeUrl}
 														target="_blank"
 														rel="noopener noreferrer"
+														draggable={false}
 														className="text-gray-600 hover:text-gray-900 text-sm flex items-center space-x-1"
 													>
 														<Upload size={16} />
@@ -2654,92 +2719,73 @@ function ProjectsSection({ setActiveTab, searchQuery, setSearchQuery }: { setAct
 											</div>
 										</td>
 										<td className="px-6 py-4">
-											<span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-														project.status === 'published' 
-															? 'bg-green-100 text-green-800' 
-															: 'bg-yellow-100 text-yellow-800'
-														}`}>
-														{project.status === 'published' ? 'Published' : 'Draft'}
+											<div className="flex flex-col items-start gap-1">
+												<span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+													project.status === 'published'
+														? 'bg-green-100 text-green-800'
+														: 'bg-yellow-100 text-yellow-800'
+												}`}>
+													{project.status === 'published' ? 'Published' : 'Draft'}
+												</span>
+												{publishedRank !== undefined ? (
+													publishedRank <= 3 ? (
+														<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">
+															Home &amp; Projects (#{publishedRank})
+														</span>
+													) : (
+														<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-600">
+															Projects page (#{publishedRank})
+														</span>
+													)
+												) : (
+													<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-500">
+														Hidden on site
 													</span>
+												)}
+											</div>
 										</td>
 										<td className="px-6 py-4 text-right text-sm font-medium">
 											<div className="flex items-center justify-end space-x-2">
 												<button
-													 onClick={() => handleEdit(project)}
-													 className="text-blue-600 hover:text-blue-900 transition-colors"
-													 title="Edit"
-													 disabled={isReordering}
+													type="button"
+													onClick={() => handleEdit(project)}
+													className="text-blue-600 hover:text-blue-900 transition-colors"
+													title="Edit"
+													disabled={isReordering}
 												>
 													<Edit2 size={18} />
 												</button>
 												<button
-													 onClick={() => handleToggleStatus(project)}
-													 className={`transition-colors ${
-														project.status === 'published' 
-															? 'text-yellow-600 hover:text-yellow-900' 
+													type="button"
+													onClick={() => handleToggleStatus(project)}
+													className={`transition-colors ${
+														project.status === 'published'
+															? 'text-yellow-600 hover:text-yellow-900'
 															: 'text-green-600 hover:text-green-900'
 													}`}
-													 title={project.status === 'published' ? 'Set to Draft' : 'Publish'}
-													 disabled={isReordering}
+													title={project.status === 'published' ? 'Set to Draft' : 'Publish'}
+													disabled={isReordering}
 												>
 													{project.status === 'published' ? '📝' : '✅'} {project.status === 'published' ? 'Draft' : 'Publish'}
 												</button>
 												<button
-													 onClick={() => handleDelete(project._id)}
-												 className="text-red-600 hover:text-red-900 transition-colors"
-													 title="Delete"
-													 disabled={isReordering}
+													type="button"
+													onClick={() => handleDelete(project._id)}
+													className="text-red-600 hover:text-red-900 transition-colors"
+													title="Delete"
+													disabled={isReordering}
 												>
 													<Trash2 size={18} />
 												</button>
 											</div>
 										</td>
 									</tr>
-								))
+									);
+								})
 							)}
 						</tbody>
 					</table>
 				</div>
-
-				{/* Pagination */}
-				{totalPages > 1 && (
-					<div className="px-6 py-4 border-t border-gray-200">
-						<div className="flex items-center justify-between">
-							<div className="text-sm text-gray-700">
-								Showing {((currentPage - 1) * itemsPerPage) + 1} to {Math.min(currentPage * itemsPerPage, filteredProjects.length)} of {filteredProjects.length} results
-							</div>
-							<div className="flex items-center space-x-2">
-								<button
-									onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-									disabled={currentPage === 1}
-									className="px-3 py-1 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-								>
-									Previous
-								</button>
-								{Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-									<button
-										key={page}
-										onClick={() => setCurrentPage(page)}
-										className={`px-3 py-1 text-sm border rounded-lg transition-colors ${
-											currentPage === page
-												? "bg-blue-600 text-white border-blue-600"
-												: "border-gray-300 hover:bg-gray-50"
-										}`}
-									>
-										{page}
-									</button>
-								))}
-								<button
-									onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-									disabled={currentPage === totalPages}
-									className="px-3 py-1 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-								>
-									Next
-								</button>
-							</div>
-						</div>
-					</div>
-				)}
 			</div>
 		</div>
 	);
